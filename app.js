@@ -1,3 +1,4 @@
+import {watchForUpdates} from './update.js';
 import {supabase,$,explain,h,when,note,title,field,select,button,rows,show,message,sheet,passwordSheet,reportSheet,wireAuthHelpers,askMode,getLocation,loadScript,drawRoll,sessionButtons,} from './common.js';
 import {store,cached,sync,codeBox,offlineStudent,offlineLecturer} from './offline.js';
 const scanned=new URLSearchParams(location.search).get('code')?.match(/^\d{6}$/)?.[0]||'';
@@ -244,7 +245,7 @@ onSubmit($('#loginForm'),'#loginMsg',async f=>{const d=Object.fromEntries(new Fo
 $('#logout').onclick=async()=>{clearInterval(timer);try{await supabase.auth.signOut()}catch{}localStorage.removeItem('ra-profile');profile=null;$('#dashContent').replaceChildren();show('login')};
 if(known()){remember();show('login')}
 wireAuthHelpers();
-if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('/sw.js').catch(console.warn);
+watchForUpdates();
 if(cached()&&!navigator.onLine){remember();offline()}else{
   try{
     const [st]=await rows(supabase.from('app_settings').select('*'));if(st)settings=st;
