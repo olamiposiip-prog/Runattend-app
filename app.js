@@ -158,17 +158,19 @@ async function studentView(area){
     const code=pin.value.trim();if(!/^\d{6}$/.test(code))throw new Error('[ATT-07] Enter the 6-digit PIN.');
     const [s]=await rows(supabase.rpc('preview_session',{p_pin:code}));
     const online=/\(ONLINE\)/i.test(s.course_title);
-    const signal=h('small',{textContent:online?'':window.RA?'Bluetooth is tried first, then location.':'Bluetooth attendance works only in the Android app.'});
-    result.append(h('div',{className:'row'},signal,h('b',{textContent:s.course_code+' · '+s.course_title}),h('small',{textContent:'Lecturer: '+s.lecturer_name}),h('small',{textContent:'Closes '+when(s.expires_at)}),
-      h('div',{className:'btns'},button('Mark my attendance',async()=>{
-        const device=deviceId(),done=async()=>{pin.value='';result.replaceChildren(note('Present. Attendance marked for '+s.course_code+'.','success'));await load()};
-        if(!online&&await markByBluetooth(code,device,signal))return done();
-        const mode=online?'precise':await askMode();if(!mode)return;
-        const c=online?{latitude:null,longitude:null,accuracy:null}:await getLocation(mode);
-        if(!online)await window.RA?.checkFakeGps();
-        const [m]=await rows(supabase.rpc('mark_attendance',{p_pin:code,p_lat:c.latitude,p_lng:c.longitude,p_accuracy:c.accuracy,p_mode:mode,p_device:device}));
-        await done();
-      }))));
+    const native=!!window.RA&&!online;
+    const signal=note(online?'Online class. No location or Bluetooth needed.':native?'Turn on Bluetooth, then tap Mark with Bluetooth.':'Bluetooth attendance works only in the Android app.');
+    const done=async()=>{pin.value='';result.replaceChildren(note('Present. Attendance marked for '+s.course_code+'.','success'));await load()};
+    const byLocation=async()=>{
+      const device=deviceId(),mode=online?'precise':await askMode();if(!mode)return;
+      const c=online?{latitude:null,longitude:null,accuracy:null}:await getLocation(mode);
+      if(!online)await window.RA?.checkFakeGps();
+      await rows(supabase.rpc('mark_attendance',{p_pin:code,p_lat:c.latitude,p_lng:c.longitude,p_accuracy:c.accuracy,p_mode:mode,p_device:device}));
+      await done();
+    };
+    const byBluetooth=async()=>{if(await markByBluetooth(code,deviceId(),signal))await done()};
+    result.append(h('div',{className:'row'},h('b',{textContent:s.course_code+' · '+s.course_title}),h('small',{textContent:'Lecturer: '+s.lecturer_name}),h('small',{textContent:'Closes '+when(s.expires_at)}),signal,
+      h('div',{className:'btns'},...(native?[button('🔵 Mark with Bluetooth',byBluetooth),button('📍 Use location instead',byLocation,'secondary')]:[button('Mark my attendance',byLocation)]))));
   });
   pin.oninput=()=>result.replaceChildren();
   async function load(){
@@ -217,7 +219,7 @@ async function lecturerView(area,p){
       const btns=h('div',{className:'btns'},sessionButtons(s,p.full_name,roll));
       if(isOpen){
         const secret=await rows(supabase.rpc('get_session_secret',{p_session_id:s.id}));
-        const signal=h('small');card.append(codeBox(secret),h('small',{textContent:'Closes '+when(s.expires_at)}),signal);
+        const signal=note('🔵 Bluetooth: starting…');card.append(codeBox(secret),h('small',{textContent:'Closes '+when(s.expires_at)}),signal);
         if(!sending){sending=true;broadcast(secret,s.expires_at,signal).catch(console.warn)}
         btns.append(button('Close now',async()=>{await rows(supabase.rpc('close_session',{p_session_id:s.id}));await load()}));
         btns.append(button('Add 5 minutes',async()=>{await rows(supabase.rpc('extend_session',{p_session_id:s.id,p_minutes:5}));await load()},'secondary'));

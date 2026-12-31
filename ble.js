@@ -23,7 +23,7 @@ export async function broadcast(secret,expiresAt,status){
     if(new Date(expiresAt)<=new Date())return stopBroadcast();
     const code=await codeFor(secret+':ble',Date.now());
     if(code===sent)return;
-    try{await P.BleAdvertiser.start({uuid:UUID,data:code});sent=code;status.textContent='Bluetooth is on. Keep this screen open so students can be found.'}
+    try{await P.BleAdvertiser.start({uuid:UUID,data:code});sent=code;status.textContent='🔵 Bluetooth is ON. Students can now mark with Bluetooth. Keep this screen open.'}
     catch(e){status.textContent='[BLE-02] Bluetooth is not broadcasting: '+e.message+'. Students can still use location.'}
   };
   await P.KeepAwake?.keepAwake().catch(()=>{});
@@ -52,12 +52,12 @@ export async function markByBluetooth(pin,device,status){
   if(!plugins()?.BluetoothLe)return false;
   status.textContent='Searching for the class by Bluetooth…';
   let code;
-  try{code=await findSignal()}catch(e){console.warn(e);status.textContent='[BLE-03] Bluetooth could not be used. Turn it on and allow Nearby devices. Using location instead.';return false}
-  if(!code){status.textContent='Class signal not found by Bluetooth. Using location instead.';return false}
+  try{code=await findSignal()}catch(e){console.warn(e);status.textContent='[BLE-03] Bluetooth could not be used. Turn it on and allow Nearby devices. Tap Use location instead.';return false}
+  if(!code){status.textContent='Class signal not found. Move closer to the lecturer and try again, or tap Use location instead.';return false}
   const {data,error}=await supabase.rpc('mark_attendance_ble',{p_pin:pin,p_code:code,p_device:device});
   if(error)throw error;
   if(data.ok)return true;
-  if(data.message.startsWith('[BLE-01]'))return false;
+  if(data.message.startsWith('[BLE-01]')){status.textContent=data.message+' Try again, or tap Use location instead.';return false}
   throw new Error(data.message);
 }
 supabase.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')stopBroadcast()});
