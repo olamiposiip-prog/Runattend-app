@@ -192,6 +192,14 @@ async function studentView(area){
 
 /* lecturer */
 async function lecturerView(area,p){
+  const bleStatus=note('Bluetooth is off.');let running_ble=null;
+  const startBle=async()=>{
+    if(!window.RA)throw new Error('[BLE-05] Bluetooth attendance works only in the Android app.');
+    if(!running_ble)return;
+    const B=window.Capacitor.Plugins.BluetoothLe;
+    if(B){await B.initialize();if(!(await B.isEnabled()).value)await B.requestEnable()}
+    await broadcast(running_ble.secret,running_ble.until,bleStatus);
+  };
   const code=h('input',{placeholder:'e.g. THA101'}),name=h('input',{placeholder:'Course name'}),mins=h('input',{type:'number',value:20,min:1,max:60}),range=h('input',{type:'number',value:Math.max(settings.precise_radius,30),min:30,max:200});
   const online=h('input',{type:'checkbox'}),saved=h('select'),live=h('div'),past=h('div');let courses={};
   const deps=await rows(supabase.from('departments').select('id,name').eq('active',true).order('name'));
@@ -212,15 +220,15 @@ async function lecturerView(area,p){
     const [list,catalogue]=await Promise.all([rows(supabase.from('attendance_sessions').select('*').eq('lecturer_id',p.id).order('starts_at',{ascending:false}).limit(50)),rows(supabase.from('courses').select('code,title').eq('department_id',p.department_id).eq('active',true))]);
     courses={};catalogue.forEach(c=>courses[c.code]=c.title);list.forEach(s=>courses[s.course_code]??=s.course_title.replace(/\s*\(ONLINE\)/ig,''));
     saved.replaceChildren(h('option',{value:'',textContent:'Type a new course below'}),...Object.entries(courses).map(([c,t])=>h('option',{value:c,textContent:c+' · '+t})));
-    live.replaceChildren();past.replaceChildren();const running=[];await stopBroadcast();let sending=false;
+    live.replaceChildren();past.replaceChildren();running_ble=null;bleStatus.textContent=window.RA?'Bluetooth is off. It starts when you open a session.':'Bluetooth attendance works only in the Android app.';const running=[];await stopBroadcast();let sending=false;
     for(const s of list){
       const isOpen=s.is_open&&new Date(s.expires_at)>new Date(),roll=h('div');
       const card=h('div',{className:'row'},h('b',{textContent:s.course_code+' · '+s.course_title}),h('small',{textContent:when(s.starts_at)+' · '+(/\(ONLINE\)/i.test(s.course_title)?'Online, no location':s.mode==='precise'?'Precise, '+s.radius_m+' m':'Neighbourhood')}));
       const btns=h('div',{className:'btns'},sessionButtons(s,p.full_name,roll));
       if(isOpen){
         const secret=await rows(supabase.rpc('get_session_secret',{p_session_id:s.id}));
-        const signal=note('🔵 Bluetooth: starting…');card.append(codeBox(secret),h('small',{textContent:'Closes '+when(s.expires_at)}),signal);
-        if(!sending){sending=true;broadcast(secret,s.expires_at,signal).catch(console.warn)}
+        card.append(codeBox(secret),h('small',{textContent:'Closes '+when(s.expires_at)}));
+        if(!sending){sending=true;running_ble={secret,until:s.expires_at};startBle().catch(console.warn)}
         btns.append(button('Close now',async()=>{await rows(supabase.rpc('close_session',{p_session_id:s.id}));await load()}));
         btns.append(button('Add 5 minutes',async()=>{await rows(supabase.rpc('extend_session',{p_session_id:s.id,p_minutes:5}));await load()},'secondary'));
         running.push([s,roll]);
@@ -233,7 +241,7 @@ async function lecturerView(area,p){
       tick();timer=setInterval(tick,15000);
     }
   }
-  area.append(title('New session'),field('Your saved courses',saved),field('Course code',code),field('Course name',name),field('Class department',dept),field('Class level',level),field('Minutes open (1–60)',mins),field('Precise range in metres (30–200)',range),h('label',{className:'consent'},online,h('span',{textContent:'Online class (location is not checked)'})),note('For a physical class, stand inside the classroom when you open the session.'),open,live,title('Past sessions'),past);
+  area.append(title('New session'),field('Your saved courses',saved),field('Course code',code),field('Course name',name),field('Class department',dept),field('Class level',level),field('Minutes open (1–60)',mins),field('Precise range in metres (30–200)',range),h('label',{className:'consent'},online,h('span',{textContent:'Online class (location is not checked)'})),note('For a physical class, stand inside the classroom when you open the session.'),h('div',{className:'row'},h('b',{textContent:'🔵 Bluetooth attendance'}),bleStatus,button('Turn on Bluetooth',async()=>{if(!running_ble)throw new Error('[BLE-04] Open a session first, then Bluetooth can start.');await startBle()})),open,live,title('Past sessions'),past);
   await load();
   await extras(area,p,settings.min_percent);
 }
