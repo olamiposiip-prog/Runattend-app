@@ -15,7 +15,9 @@ export async function stopBroadcast(){
 }
 
 export async function broadcast(secret,expiresAt,status){
-  const P=plugins();if(!P?.BleAdvertiser)return;
+  const P=plugins();
+  if(!P)return void(status.textContent='Bluetooth attendance works only in the Android app.');
+  if(!P.BleAdvertiser)return void(status.textContent='This app version has no Bluetooth. Install the newest APK.');
   await stopBroadcast();
   const tick=async()=>{
     if(new Date(expiresAt)<=new Date())return stopBroadcast();
@@ -46,11 +48,12 @@ async function findSignal(){
 }
 
 /* true = marked. false = fall back to location */
-export async function markByBluetooth(pin,device){
+export async function markByBluetooth(pin,device,status){
   if(!plugins()?.BluetoothLe)return false;
+  status.textContent='Searching for the class by Bluetooth…';
   let code;
-  try{code=await findSignal()}catch(e){console.warn(e);return false}
-  if(!code)return false;
+  try{code=await findSignal()}catch(e){console.warn(e);status.textContent='[BLE-03] Bluetooth could not be used. Turn it on and allow Nearby devices. Using location instead.';return false}
+  if(!code){status.textContent='Class signal not found by Bluetooth. Using location instead.';return false}
   const {data,error}=await supabase.rpc('mark_attendance_ble',{p_pin:pin,p_code:code,p_device:device});
   if(error)throw error;
   if(data.ok)return true;

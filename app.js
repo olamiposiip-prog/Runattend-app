@@ -1,5 +1,5 @@
 import {watchForUpdates} from './update.js';
-import {supabase,$,explain,h,when,note,title,field,select,button,rows,show,message,sheet,passwordSheet,reportSheet,wireAuthHelpers,askMode,getLocation,loadScript,drawRoll,sessionButtons,} from './common.js';
+import {supabase,$,explain,h,when,note,title,field,select,button,rows,show,message,sheet,passwordSheet,reportSheet,wireAuthHelpers,codeSheet,askMode,getLocation,loadScript,drawRoll,sessionButtons,} from './common.js';
 import {broadcast,stopBroadcast,markByBluetooth} from './ble.js';
 import {extras} from './extras.js';
 import {store,cached,sync,codeBox,offlineStudent,offlineLecturer} from './offline.js';
@@ -33,7 +33,8 @@ async function register(form,role,msg){
   if(error)throw error;
   if(data.user?.identities&&data.user.identities.length===0)return message(msg,'[AUTH-03] This email is already registered. Log in instead.','error');
   if(data.session){await loadProfile(data.user.id);return show('dashboard')}
-  remember();show('login');message('#loginMsg','Registration received. Open the RUNATTEND confirmation link in your email, then log in.'+(role==='student'?' You will scan your ID card after logging in.':''),'success');form.reset();
+  remember();show('login');message('#loginMsg','Registration received. Enter the code sent to your email.','success');form.reset();
+  codeSheet(d.email.trim(),'signup',async id=>{await loadProfile(id);show('dashboard')});
 }
 function onSubmit(form,msg,fn){
   form.onsubmit=async e=>{e.preventDefault();const b=e.submitter,old=b.textContent;b.disabled=true;b.textContent='Please wait…';try{await fn(form)}catch(err){message(msg,explain(err),'error')}finally{b.disabled=false;b.textContent=old}};
@@ -157,10 +158,11 @@ async function studentView(area){
     const code=pin.value.trim();if(!/^\d{6}$/.test(code))throw new Error('[ATT-07] Enter the 6-digit PIN.');
     const [s]=await rows(supabase.rpc('preview_session',{p_pin:code}));
     const online=/\(ONLINE\)/i.test(s.course_title);
-    result.append(h('div',{className:'row'},h('b',{textContent:s.course_code+' · '+s.course_title}),h('small',{textContent:'Lecturer: '+s.lecturer_name}),h('small',{textContent:'Closes '+when(s.expires_at)}),
+    const signal=h('small',{textContent:online?'':window.RA?'Bluetooth is tried first, then location.':'Bluetooth attendance works only in the Android app.'});
+    result.append(h('div',{className:'row'},signal,h('b',{textContent:s.course_code+' · '+s.course_title}),h('small',{textContent:'Lecturer: '+s.lecturer_name}),h('small',{textContent:'Closes '+when(s.expires_at)}),
       h('div',{className:'btns'},button('Mark my attendance',async()=>{
         const device=deviceId(),done=async()=>{pin.value='';result.replaceChildren(note('Present. Attendance marked for '+s.course_code+'.','success'));await load()};
-        if(!online&&await markByBluetooth(code,device))return done();
+        if(!online&&await markByBluetooth(code,device,signal))return done();
         const mode=online?'precise':await askMode();if(!mode)return;
         const c=online?{latitude:null,longitude:null,accuracy:null}:await getLocation(mode);
         if(!online)await window.RA?.checkFakeGps();
@@ -251,7 +253,7 @@ document.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>show('home'));
 document.querySelectorAll('[data-privacy]').forEach(b=>b.onclick=privacy);
 onSubmit($('#studentForm'),'#studentMsg',f=>register(f,'student','#studentMsg'));
 onSubmit($('#lecturerForm'),'#lecturerMsg',f=>register(f,'lecturer','#lecturerMsg'));
-onSubmit($('#loginForm'),'#loginMsg',async f=>{const d=Object.fromEntries(new FormData(f).entries());const {data,error}=await supabase.auth.signInWithPassword({email:d.email.trim(),password:d.password});if(error)throw error;await loadProfile(data.user.id);show('dashboard')});
+onSubmit($('#loginForm'),'#loginMsg',async f=>{const d=Object.fromEntries(new FormData(f).entries());const {data,error}=await supabase.auth.signInWithPassword({email:d.email.trim(),password:d.password});if(error?.code==='email_not_confirmed'){await supabase.auth.resend({type:'signup',email:d.email.trim()});codeSheet(d.email.trim(),'signup',async id=>{await loadProfile(id);show('dashboard')})}if(error)throw error;await loadProfile(data.user.id);show('dashboard')});
 $('#logout').onclick=async()=>{clearInterval(timer);try{await supabase.auth.signOut()}catch{}localStorage.removeItem('ra-profile');profile=null;$('#dashContent').replaceChildren();show('login')};
 if(known()){remember();show('login')}
 wireAuthHelpers();
