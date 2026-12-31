@@ -16,7 +16,7 @@ export function codeBox(secret){
     if(pin.isConnected)seen=true;else if(seen)return clearInterval(t);
     const now=Date.now(),code=await codeFor(secret,now);left.textContent='New code in '+(30-Math.floor(now/1000)%30)+' s. Show the QR or call out the code.';
     if(code===last)return;last=code;pin.textContent=code;
-    const q=window.qrcode(0,'M');q.addData(location.origin+'/?code='+code);q.make();img.src=q.createDataURL(6,8);
+    const q=window.qrcode(0,'M');q.addData((window.WEB_URL||location.origin)+'/?code='+code);q.make();img.src=q.createDataURL(6,8);
   };
   const t=setInterval(tick,1000);tick();return h('div',{},pin,img,left);
 }

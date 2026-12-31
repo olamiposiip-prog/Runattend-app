@@ -1,5 +1,7 @@
 import {watchForUpdates} from './update.js';
 import {supabase,$,explain,h,when,note,title,field,select,button,rows,show,message,sheet,passwordSheet,reportSheet,wireAuthHelpers,askMode,getLocation,loadScript,drawRoll,sessionButtons,} from './common.js';
+import {broadcast,stopBroadcast,markByBluetooth} from './ble.js';
+import {extras} from './extras.js';
 import {store,cached,sync,codeBox,offlineStudent,offlineLecturer} from './offline.js';
 const scanned=new URLSearchParams(location.search).get('code')?.match(/^\d{6}$/)?.[0]||'';
 let profile=null,settings={registration_open:true,announcement:'',current_session:'2026/2027',min_percent:75,precise_radius:30},timer=null;
@@ -155,12 +157,15 @@ async function studentView(area){
     const code=pin.value.trim();if(!/^\d{6}$/.test(code))throw new Error('[ATT-07] Enter the 6-digit PIN.');
     const [s]=await rows(supabase.rpc('preview_session',{p_pin:code}));
     const online=/\(ONLINE\)/i.test(s.course_title);
-    const mode=online?'precise':await askMode();if(!mode)return;
     result.append(h('div',{className:'row'},h('b',{textContent:s.course_code+' · '+s.course_title}),h('small',{textContent:'Lecturer: '+s.lecturer_name}),h('small',{textContent:'Closes '+when(s.expires_at)}),
       h('div',{className:'btns'},button('Mark my attendance',async()=>{
-        const device=deviceId(),c=online?{latitude:null,longitude:null,accuracy:null}:await getLocation(mode);
+        const device=deviceId(),done=async()=>{pin.value='';result.replaceChildren(note('Present. Attendance marked for '+s.course_code+'.','success'));await load()};
+        if(!online&&await markByBluetooth(code,device))return done();
+        const mode=online?'precise':await askMode();if(!mode)return;
+        const c=online?{latitude:null,longitude:null,accuracy:null}:await getLocation(mode);
+        if(!online)await window.RA?.checkFakeGps();
         const [m]=await rows(supabase.rpc('mark_attendance',{p_pin:code,p_lat:c.latitude,p_lng:c.longitude,p_accuracy:c.accuracy,p_mode:mode,p_device:device}));
-        pin.value='';result.replaceChildren(note('Present. Attendance marked for '+s.course_code+'.','success'));await load();
+        await done();
       }))));
   });
   pin.oninput=()=>result.replaceChildren();
@@ -175,8 +180,10 @@ async function studentView(area){
         items.map(r=>h('small',{textContent:when(r.held_at)+' · '+({PRESENT:'Present',PENDING:'Awaiting confirmation',REJECTED:'Rejected',ABSENT:'Absent',OPEN:'Open now'}[r.status])+' · '+r.lecturer_name}))));
     }
   }
-  area.append(title('Mark attendance'),field('Code or QR from your lecturer',pin),find,result,title('My attendance'),history);
+  const scan=window.RA?button('Scan QR code',async()=>{pin.value=await window.RA.scanQr();result.replaceChildren();find.click()},'secondary'):null;
+  area.append(title('Mark attendance'),field('Code or QR from your lecturer',pin),...[scan,find].filter(Boolean),result,title('My attendance'),history);
   await load();
+  await extras(area,profile||{role:'student'},settings.min_percent);
 }
 
 /* lecturer */
@@ -190,6 +197,7 @@ async function lecturerView(area,p){
     if(!code.value.trim()||!name.value.trim())throw new Error('[SES-02] Enter the course code and course name.');
     const mode=online.checked?'precise':await askMode();if(!mode)return;
     const c=online.checked?{latitude:0,longitude:0,accuracy:0}:await getLocation(mode);
+    if(!online.checked)await window.RA?.checkFakeGps();
     const courseTitle=name.value.replace(/\s*\(ONLINE\)/ig,'').trim()+(online.checked?' (ONLINE)':'');
     await rows(supabase.rpc('create_attendance_session',{p_course_code:code.value,p_course_title:courseTitle,p_lat:c.latitude,p_lng:c.longitude,p_duration:Number(mins.value),p_radius:Number(range.value),p_department:dept.value,p_level:Number(level.value),p_mode:mode,p_accuracy:c.accuracy}));
     await load();
@@ -200,14 +208,15 @@ async function lecturerView(area,p){
     const [list,catalogue]=await Promise.all([rows(supabase.from('attendance_sessions').select('*').eq('lecturer_id',p.id).order('starts_at',{ascending:false}).limit(50)),rows(supabase.from('courses').select('code,title').eq('department_id',p.department_id).eq('active',true))]);
     courses={};catalogue.forEach(c=>courses[c.code]=c.title);list.forEach(s=>courses[s.course_code]??=s.course_title.replace(/\s*\(ONLINE\)/ig,''));
     saved.replaceChildren(h('option',{value:'',textContent:'Type a new course below'}),...Object.entries(courses).map(([c,t])=>h('option',{value:c,textContent:c+' · '+t})));
-    live.replaceChildren();past.replaceChildren();const running=[];
+    live.replaceChildren();past.replaceChildren();const running=[];await stopBroadcast();let sending=false;
     for(const s of list){
       const isOpen=s.is_open&&new Date(s.expires_at)>new Date(),roll=h('div');
       const card=h('div',{className:'row'},h('b',{textContent:s.course_code+' · '+s.course_title}),h('small',{textContent:when(s.starts_at)+' · '+(/\(ONLINE\)/i.test(s.course_title)?'Online, no location':s.mode==='precise'?'Precise, '+s.radius_m+' m':'Neighbourhood')}));
       const btns=h('div',{className:'btns'},sessionButtons(s,p.full_name,roll));
       if(isOpen){
         const secret=await rows(supabase.rpc('get_session_secret',{p_session_id:s.id}));
-        card.append(codeBox(secret),h('small',{textContent:'Closes '+when(s.expires_at)}));
+        const signal=h('small');card.append(codeBox(secret),h('small',{textContent:'Closes '+when(s.expires_at)}),signal);
+        if(!sending){sending=true;broadcast(secret,s.expires_at,signal).catch(console.warn)}
         btns.append(button('Close now',async()=>{await rows(supabase.rpc('close_session',{p_session_id:s.id}));await load()}));
         btns.append(button('Add 5 minutes',async()=>{await rows(supabase.rpc('extend_session',{p_session_id:s.id,p_minutes:5}));await load()},'secondary'));
         running.push([s,roll]);
@@ -222,6 +231,7 @@ async function lecturerView(area,p){
   }
   area.append(title('New session'),field('Your saved courses',saved),field('Course code',code),field('Course name',name),field('Class department',dept),field('Class level',level),field('Minutes open (1–60)',mins),field('Precise range in metres (30–200)',range),h('label',{className:'consent'},online,h('span',{textContent:'Online class (location is not checked)'})),note('For a physical class, stand inside the classroom when you open the session.'),open,live,title('Past sessions'),past);
   await load();
+  await extras(area,p,settings.min_percent);
 }
 
 /* start */
