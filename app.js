@@ -27,7 +27,7 @@ async function register(form,role,msg){
   if(d.password.length<8)return message(msg,'[REG-14] Use a password with at least 8 characters.','error');
   const meta={full_name:d.full_name,role,university_id:d.university_id,faculty_id:d.faculty_id,department_id:d.department_id};
   if(role==='student')Object.assign(meta,{matric_number:d.matric_number.trim(),level:Number(d.level),academic_session:d.academic_session});else Object.assign(meta,{staff_id:d.staff_id,phone:d.phone});
-  const {data,error}=await supabase.auth.signUp({email:d.email.trim(),password:d.password,options:{data:meta,emailRedirectTo:location.origin}});
+  const {data,error}=await supabase.auth.signUp({email:d.email.trim(),password:d.password,options:{data:meta,emailRedirectTo:(window.WEB_URL||location.origin)}});
   if(error)throw error;
   if(data.user?.identities&&data.user.identities.length===0)return message(msg,'[AUTH-03] This email is already registered. Log in instead.','error');
   if(data.session){await loadProfile(data.user.id);return show('dashboard')}
