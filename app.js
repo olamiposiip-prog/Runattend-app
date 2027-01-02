@@ -2,6 +2,7 @@ import {watchForUpdates} from './update.js';
 import {supabase,$,explain,h,when,note,title,field,select,button,rows,show,message,sheet,passwordSheet,reportSheet,wireAuthHelpers,codeSheet,askMode,getLocation,loadScript,drawRoll,sessionButtons,} from './common.js';
 import {broadcast,stopBroadcast,markByBluetooth} from './ble.js';
 import {extras} from './extras.js';
+import {coursesPanel} from './courses.js';
 import {store,cached,sync,codeBox,offlineStudent,offlineLecturer} from './offline.js';
 const scanned=new URLSearchParams(location.search).get('code')?.match(/^\d{6}$/)?.[0]||'';
 let profile=null,settings={registration_open:true,announcement:'',current_session:'2026/2027',min_percent:75,precise_radius:30},timer=null;
@@ -169,8 +170,11 @@ async function studentView(area){
       await done();
     };
     const byBluetooth=async()=>{if(await markByBluetooth(code,deviceId(),signal))await done()};
-    result.append(h('div',{className:'row'},h('b',{textContent:s.course_code+' · '+s.course_title}),h('small',{textContent:'Lecturer: '+s.lecturer_name}),h('small',{textContent:'Closes '+when(s.expires_at)}),signal,
+    const show=()=>result.replaceChildren(h('div',{className:'row'},h('b',{textContent:s.course_code+' · '+s.course_title}),h('small',{textContent:'Lecturer: '+s.lecturer_name}),h('small',{textContent:'Closes '+when(s.expires_at)}),signal,
       h('div',{className:'btns'},...(native?[button('🔵 Mark with Bluetooth',byBluetooth),button('📍 Use location instead',byLocation,'secondary')]:[button('Mark my attendance',byLocation)]))));
+    if(mine.has(s.course_code))return show();
+    result.replaceChildren(h('div',{className:'row'},note('You haven\'t registered for '+s.course_code+'. If you continue, your lecturer will see that you are not registered.','error'),
+      h('div',{className:'btns'},button('Leave',async()=>{pin.value='';result.replaceChildren()}),button('Continue',async()=>show(),'secondary'))));
   });
   pin.oninput=()=>result.replaceChildren();
   async function load(){
@@ -185,7 +189,10 @@ async function studentView(area){
     }
   }
   const scan=window.RA?button('Scan QR code',async()=>{pin.value=await window.RA.scanQr();result.replaceChildren();find.click()},'secondary'):null;
+  const holder=h('div'),mine=await coursesPanel(holder,settings.current_session).then(p=>p,e=>{console.warn(e);return {empty:()=>false,has:()=>true}});
   area.append(title('Mark attendance'),field('Code or QR from your lecturer',pin),...[scan,find].filter(Boolean),result,title('My attendance'),history);
+  // a student with no courses yet is asked to link them first
+  if(mine.empty())area.prepend(holder);else area.append(holder);
   await load();
   await extras(area,profile||{role:'student'},settings.min_percent);
 }
