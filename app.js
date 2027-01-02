@@ -227,7 +227,7 @@ async function lecturerView(area,p){
       const btns=h('div',{className:'btns'},sessionButtons(s,p.full_name,roll));
       if(isOpen){
         const secret=await rows(supabase.rpc('get_session_secret',{p_session_id:s.id}));
-        card.append(codeBox(secret),h('small',{textContent:'Closes '+when(s.expires_at)}));
+        card.append(codeBox(secret,/\(ONLINE\)/i.test(s.course_title)?null:s.pin),h('small',{textContent:'Closes '+when(s.expires_at)}));
         if(!sending){sending=true;running_ble={secret,until:s.expires_at};startBle().catch(console.warn)}
         btns.append(button('Close now',async()=>{await rows(supabase.rpc('close_session',{p_session_id:s.id}));await load()}));
         btns.append(button('Add 5 minutes',async()=>{await rows(supabase.rpc('extend_session',{p_session_id:s.id,p_minutes:5}));await load()},'secondary'));

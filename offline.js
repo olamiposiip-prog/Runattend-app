@@ -9,14 +9,19 @@ export async function codeFor(secret,ms){
   const hex=[...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,'0')).join('');
   return String(parseInt(hex.slice(0,7),16)%1000000).padStart(6,'0');
 }
-export function codeBox(secret){
+/* fixed = one PIN for the whole session (in-person classes); without it the code changes every 30 s */
+export function codeBox(secret,fixed){
   const pin=h('div',{className:'pin'}),img=h('img',{alt:'QR code',style:'display:block;margin:auto;max-width:220px;width:100%'}),left=h('small');
   let last,seen=false;
+  const show=code=>{
+    pin.textContent=code;
+    const q=window.qrcode(0,'M');q.addData((window.WEB_URL||location.origin)+'/?code='+code);q.make();img.src=q.createDataURL(6,8);
+  };
+  if(fixed){show(fixed);left.textContent='Same PIN for the whole session. Show the QR or call out the PIN.';return h('div',{},pin,img,left)}
   const tick=async()=>{
     if(pin.isConnected)seen=true;else if(seen)return clearInterval(t);
     const now=Date.now(),code=await codeFor(secret,now);left.textContent='New code in '+(30-Math.floor(now/1000)%30)+' s. Show the QR or call out the code.';
-    if(code===last)return;last=code;pin.textContent=code;
-    const q=window.qrcode(0,'M');q.addData((window.WEB_URL||location.origin)+'/?code='+code);q.make();img.src=q.createDataURL(6,8);
+    if(code===last)return;last=code;show(code);
   };
   const t=setInterval(tick,1000);tick();return h('div',{},pin,img,left);
 }
