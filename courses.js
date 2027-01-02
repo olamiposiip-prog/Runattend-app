@@ -1,6 +1,7 @@
 /* the student's registered courses (test mode until the university portal is connected) */
 import {supabase,h,note,title,button,rows} from './common.js';
 
+const PORTAL='https://reg.run.edu.ng/stud_main.php';
 const clean=s=>String(s||'').toUpperCase().replace(/\s/g,'');
 const base64=file=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]||'');r.onerror=no;r.readAsDataURL(file)});
 
@@ -35,6 +36,8 @@ export async function coursesPanel(area,session){
       ...list.map(c=>h('div',{className:'row'},h('b',{textContent:c.code}),h('small',{textContent:c.title}),
         h('div',{className:'btns'},button('Remove',async()=>{draft=list.filter(x=>x.code!==c.code);draw()},'secondary')))),
       h('details',{open:!saved.length},h('summary',{textContent:saved.length?'Change my courses':'Add my courses'}),
+        h('p',{},h('a',{href:PORTAL,target:'_blank',rel:'noopener',textContent:'Open the university student portal'})),
+        h('p',{textContent:'Log in there and screenshot your Registration Form.'}),
         h('p',{textContent:'Upload your course form. It is sent to Google Gemini to be read, so crop out payments and results. Never type your portal password here.'}),file,msg,
         h('p',{textContent:'Or type them:'}),code,name,button('Add course',async()=>add(),'secondary')),
       draft?h('div',{className:'btns'},button('Save my courses',async()=>{await rows(supabase.rpc('set_my_courses',{p_courses:draft}));await load()}),button('Cancel',async()=>{draft=null;draw()},'secondary')):'');
